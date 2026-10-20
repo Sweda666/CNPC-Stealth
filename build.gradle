@@ -1,0 +1,132 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.minecraftforge.net/' }
+    }
+    dependencies { classpath 'net.minecraftforge.gradle:ForgeGradle:3.0.197' }
+}
+apply plugin: 'net.minecraftforge.gradle'
+apply plugin: 'eclipse'
+apply plugin: 'idea'
+
+group = 'cn.cnpcstealth'
+version = '1.0.0'
+archivesBaseName = 'cnpc-stealth'
+sourceCompatibility = targetCompatibility = '1.8'
+
+// Forge 1.12 discovers development assets relative to the @Mod class directory.
+// Gradle's separate default resources directory is invisible to that resource pack.
+sourceSets.main.output.resourcesDir = sourceSets.main.output.classesDirs.singleFile
+
+minecraft {
+    mappings channel: 'stable', version: '39-1.12'
+    accessTransformer file('config/cnpc-dev_at.cfg')
+    runs {
+        client {
+            workingDirectory project.file('run')
+            environment 'MC_VERSION', '1.12.2'
+            property 'fml.coreMods.load', 'cn.cnpcstealth.core.StealthLoadingPlugin'
+            jvmArgs '-Xmx2G'
+            if (project.hasProperty('debugClient')) {
+                jvmArgs '-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:5007'
+            }
+        }
+        server {
+            workingDirectory project.file('run/server')
+            environment 'MC_VERSION', '1.12.2'
+            property 'fml.coreMods.load', 'cn.cnpcstealth.core.StealthLoadingPlugin'
+        }
+    }
+}
+repositories {
+    mavenCentral()
+    flatDir { dirs 'libs' }
+}
+configurations { legacyForgeUniversal { transitive = false } }
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2860'
+    compile fg.deobf('local:CustomNPCs_1.12.2:05Jul20')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:2.28.2'
+    legacyForgeUniversal 'net.minecraftforge:forge:1.12.2-14.23.5.2860:universal'
+}
+
+// FG3's vanilla merge ships a Side enum containing BUKKIT. It shadows Forge's
+// real enum and crashes NetworkRegistry. Correct the DEVELOPMENT runtime copy;
+// never modify the shared Gradle cache or include Forge classes in the mod JAR.
+task prepareLegacyForgeRuntime(type: Jar) {
+    dependsOn classes
+    destinationDir = file("$buildDir/legacyRuntime")
+    archiveName = 'forge-legacy-runtime.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({
+        def forge = sourceSets.main.runtimeClasspath.files.find {
+            it.name.startsWith('forge-1.12.2-14.23.5.2860') && it.name.contains('_mapped_') && it.name.endsWith('.jar')
+        }
+        if (forge == null) throw new GradleException('Mapped Forge runtime was not resolved')
+        zipTree(forge)
+    }) { exclude 'net/minecraftforge/fml/relauncher/Side.class' }
+    from({ zipTree(configurations.legacyForgeUniversal.singleFile) }) {
+        include 'net/minecraftforge/fml/relauncher/Side.class'
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+}
+test.dependsOn prepareLegacyForgeRuntime
+test {
+    dependsOn jar
+    systemProperty 'cnpcstealth.testJar', jar.archivePath.absolutePath
+    doFirst {
+        classpath = files(prepareLegacyForgeRuntime.archivePath) + files(classpath.files.findAll {
+            !(it.name.startsWith('forge-1.12.2-14.23.5.2860') && it.name.contains('_mapped_') && it.name.endsWith('.jar'))
+        })
+    }
+}
+tasks.withType(JavaExec).all {
+    if (name == 'runClient' || name == 'runServer') {
+        dependsOn prepareLegacyForgeRuntime
+        doFirst {
+            classpath = files(prepareLegacyForgeRuntime.archivePath) + files(classpath.files.findAll {
+                !(it.name.startsWith('forge-1.12.2-14.23.5.2860') && it.name.contains('_mapped_') && it.name.endsWith('.jar'))
+            })
+        }
+    }
+}
+// Launch through Gradle so IDE runs use the same corrected runtime.
+task configureIdeaLaunches {
+    dependsOn 'genIntellijRuns'
+    doLast {
+        file('.idea/runConfigurations').mkdirs()
+        ['runClient', 'runServer'].each { run ->
+            file(".idea/runConfigurations/${run}.xml").text = '''<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="RUN_NAME" type="GradleRunConfiguration" factoryName="Gradle">
+    <ExternalSystemSettings>
+      <option name="externalProjectPath" value="$PROJECT_DIR$" />
+      <option name="externalSystemIdString" value="GRADLE" />
+      <option name="taskNames"><list><option value="RUN_NAME" /></list></option>
+    </ExternalSystemSettings>
+    <method v="2" />
+  </configuration>
+</component>'''.replace('RUN_NAME', run)
+        }
+    }
+}
+tasks.withType(JavaCompile) { options.encoding = 'UTF-8' }
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('mcmod.info') { expand version: project.version }
+}
+jar {
+    manifest.attributes(
+        'FMLCorePlugin': 'cn.cnpcstealth.core.StealthLoadingPlugin',
+        'FMLCorePluginContainsFMLMod': 'true',
+        'ForceLoadAsMod': 'true'
+    )
+}
+jar.finalizedBy('reobfJar')
+task copyReobfJar(type: Copy) {
+    dependsOn 'reobfJar'
+    from "$buildDir/reobfJar/output.jar"
+    into "$buildDir/libs"
+    rename { "${archivesBaseName}-${version}.jar" }
+}
+build.finalizedBy(copyReobfJar)

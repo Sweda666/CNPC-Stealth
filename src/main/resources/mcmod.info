@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "cnpcstealth",
+    "name": "CNPC Stealth Mode",
+    "description": "CustomNPCs directional vision, awareness and investigation AI.",
+    "version": "${version}",
+    "mcversion": "1.12.2",
+    "authorList": ["Sweda666"],
+    "dependencies": ["customnpcs"]
+  }
+]
