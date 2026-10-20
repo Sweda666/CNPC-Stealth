@@ -1,0 +1,38 @@
+buildscript {
+    repositories { maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }; mavenCentral() }
+    dependencies { classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT' }
+}
+plugins { id 'java'; id 'idea'; id 'net.minecraftforge.gradle' version '6.0.54' }
+apply plugin: 'org.spongepowered.mixin'
+group = 'cn.cnpcstealth'
+version = '1.0.0'
+base { archivesName = 'cnpc-stealth-1.20.1' }
+java { toolchain.languageVersion = JavaLanguageVersion.of(17) }
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    copyIdeResources = true
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'info'
+            mods { cnpcstealth { source sourceSets.main } }
+        }
+        server {
+            args '--nogui'
+        }
+    }
+}
+mixin { add sourceSets.main, 'cnpcstealth.refmap.json'; config 'cnpcstealth.mixins.json' }
+repositories { mavenCentral(); flatDir { dirs 'libs' } }
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
+    implementation fg.deobf('libs:CustomNPCs-1.20.1-GBPort-Unofficial-1.20.1.20260711:0')
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.12.0'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar', Jar).configure {
+    manifest { attributes 'MixinConfigs': 'cnpcstealth.mixins.json', 'Implementation-Version': project.version }
+    finalizedBy 'reobfJar'
+}

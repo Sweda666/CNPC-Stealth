@@ -1,0 +1,170 @@
+
+[vision]
+	#Use global transparent-block sight rules for stealth AI. False restores vanilla block occlusion. Applies to every stealth NPC, player vision, corpse evidence and visual tracking. Restart required.
+	enabled = true
+	#Sight passes through these blocks completely. One exact namespace:block_name per line; all block states are included. Add mod block IDs here. Removing an entry restores its normal shape-based occlusion.
+	transparentBlocks = [
+		"minecraft:glass",
+		"minecraft:glass_pane",
+		"minecraft:iron_bars",
+		"minecraft:water",
+		"minecraft:grass",
+		"minecraft:tall_grass",
+		"minecraft:fern",
+		"minecraft:large_fern",
+		"minecraft:dead_bush",
+		"minecraft:vine",
+		"minecraft:lily_pad",
+		"minecraft:sugar_cane",
+		"minecraft:bamboo",
+		"minecraft:bamboo_sapling",
+		"minecraft:brown_mushroom",
+		"minecraft:red_mushroom",
+		"minecraft:dandelion",
+		"minecraft:poppy",
+		"minecraft:blue_orchid",
+		"minecraft:allium",
+		"minecraft:azure_bluet",
+		"minecraft:red_tulip",
+		"minecraft:orange_tulip",
+		"minecraft:white_tulip",
+		"minecraft:pink_tulip",
+		"minecraft:oxeye_daisy",
+		"minecraft:cornflower",
+		"minecraft:lily_of_the_valley",
+		"minecraft:wither_rose",
+		"minecraft:sunflower",
+		"minecraft:lilac",
+		"minecraft:rose_bush",
+		"minecraft:peony",
+		"minecraft:nether_brick_fence",
+		"minecraft:oak_sapling",
+		"minecraft:spruce_sapling",
+		"minecraft:birch_sapling",
+		"minecraft:jungle_sapling",
+		"minecraft:acacia_sapling",
+		"minecraft:dark_oak_sapling",
+		"minecraft:cherry_sapling",
+		"minecraft:mangrove_propagule",
+		"minecraft:oak_fence",
+		"minecraft:oak_fence_gate",
+		"minecraft:spruce_fence",
+		"minecraft:spruce_fence_gate",
+		"minecraft:birch_fence",
+		"minecraft:birch_fence_gate",
+		"minecraft:jungle_fence",
+		"minecraft:jungle_fence_gate",
+		"minecraft:acacia_fence",
+		"minecraft:acacia_fence_gate",
+		"minecraft:dark_oak_fence",
+		"minecraft:dark_oak_fence_gate",
+		"minecraft:mangrove_fence",
+		"minecraft:mangrove_fence_gate",
+		"minecraft:cherry_fence",
+		"minecraft:cherry_fence_gate",
+		"minecraft:bamboo_fence",
+		"minecraft:bamboo_fence_gate",
+		"minecraft:crimson_fence",
+		"minecraft:crimson_fence_gate",
+		"minecraft:warped_fence",
+		"minecraft:warped_fence_gate",
+		"minecraft:white_stained_glass",
+		"minecraft:white_stained_glass_pane",
+		"minecraft:orange_stained_glass",
+		"minecraft:orange_stained_glass_pane",
+		"minecraft:magenta_stained_glass",
+		"minecraft:magenta_stained_glass_pane",
+		"minecraft:light_blue_stained_glass",
+		"minecraft:light_blue_stained_glass_pane",
+		"minecraft:yellow_stained_glass",
+		"minecraft:yellow_stained_glass_pane",
+		"minecraft:lime_stained_glass",
+		"minecraft:lime_stained_glass_pane",
+		"minecraft:pink_stained_glass",
+		"minecraft:pink_stained_glass_pane",
+		"minecraft:gray_stained_glass",
+		"minecraft:gray_stained_glass_pane",
+		"minecraft:light_gray_stained_glass",
+		"minecraft:light_gray_stained_glass_pane",
+		"minecraft:cyan_stained_glass",
+		"minecraft:cyan_stained_glass_pane",
+		"minecraft:purple_stained_glass",
+		"minecraft:purple_stained_glass_pane",
+		"minecraft:blue_stained_glass",
+		"minecraft:blue_stained_glass_pane",
+		"minecraft:brown_stained_glass",
+		"minecraft:brown_stained_glass_pane",
+		"minecraft:green_stained_glass",
+		"minecraft:green_stained_glass_pane",
+		"minecraft:red_stained_glass",
+		"minecraft:red_stained_glass_pane",
+		"minecraft:black_stained_glass",
+		"minecraft:black_stained_glass_pane"
+	]
+	#Highest priority: these blocks block sight throughout their whole grid cell, including plants or liquids. Overrides transparentBlocks. Empty by default. Lists are ignored when enabled=false.
+	blockingBlocks = []
+
+[debug]
+	#Show vision cones for all stealth NPCs while F3 is open. Client-wide display setting; does not change NPC perception. Restart the client after editing.
+	vision = true
+	#Show hearing ranges, clues and investigation details for all hearing-enabled NPCs while F3 is open. Client-wide display setting; does not change NPC hearing. Restart the client after editing.
+	hearing = true
+
+[hearing]
+	#Enable the step sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceStep = true
+	#Enable the sprint sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceSprint = true
+	#Enable the landing sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceLanding = true
+	#Enable the swim sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceSwim = true
+	#Enable the door sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceDoor = true
+	#Enable the block sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceBlock = true
+	#Enable the container sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceContainer = true
+	#Enable the melee sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceMelee = true
+	#Enable the projectile sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceProjectile = true
+	#Enable the explosion sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceExplosion = true
+	#Enable the hurt sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceHurt = true
+	#Enable the death sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceDeath = true
+	#Enable the other sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceOther = true
+	#Enable the decoy sound category for every NPC. Applied after soundOverrides category remapping. Restart required.
+	sourceDecoy = true
+	#Enable block sound occlusion for every NPC, including audible companion calls. Restart required.
+	occlusion = true
+	#Global exponent for block transmission (0-16). Higher is stronger; 0 ignores block occlusion. Restart required.
+	occlusionMultiplier = 1.0
+	#Transmission per solid block cell.
+	solidTransmission = 0.35
+	#Transmission through open doors/trapdoors/gates.
+	openDoorTransmission = 0.9
+	#Transmission through closed doors/trapdoors/gates.
+	closedDoorTransmission = 0.4
+	#Transmission through glass.
+	glassTransmission = 0.55
+	#Transmission through leaves.
+	leavesTransmission = 0.85
+	#Transmission through liquid cells.
+	liquidTransmission = 0.8
+	#Clamp loud sounds before calculating hearing range and suspicion.
+	maxVolume = 4.0
+	#Maximum suspicion gain per accepted noise.
+	maxGainPerNoise = 100.0
+	#Bound work per world tick; prioritize action adapters over anonymous duplicates.
+	maxNoisesPerTick = 256
+	#Minimum ticks between the same category at a source.
+	sourceIntervalTicks = 4
+	#Overrides: namespace:block[property=value]=0.5 or namespace:block=0.5. Last match wins.
+	blockTransmission = []
+	#Exact ID overrides: namespace:sound|category|rangeMultiplier|gainMultiplier|enabled. Example minecraft:block.note_block.harp|decoy|2|1|true.
+	soundOverrides = []
+

@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+[[mods]]
+modId="cnpcstealth"
+version="1.0.0"
+displayName="CNPC Stealth Mode"
+description="Visual, hearing and corpse awareness for CustomNPCs."
+[[dependencies.cnpcstealth]]
+modId="forge"
+mandatory=true
+versionRange="[47.4.20,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.cnpcstealth]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.cnpcstealth]]
+modId="customnpcs"
+mandatory=true
+versionRange="[1.20.1,)"
+ordering="AFTER"
+side="BOTH"

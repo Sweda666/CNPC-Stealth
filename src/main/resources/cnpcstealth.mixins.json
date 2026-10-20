@@ -1,0 +1,1 @@
+{"required":true,"minVersion":"0.8","package":"cn.cnpcstealth.mixin","compatibilityLevel":"JAVA_17","refmap":"cnpcstealth.refmap.json","mixins":["MobAccessor","DataAIMixin","NPCWrapperMixin"],"injectors":{"defaultRequire":1}}
