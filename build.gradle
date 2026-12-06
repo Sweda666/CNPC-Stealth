@@ -10,7 +10,7 @@ apply plugin: 'eclipse'
 apply plugin: 'idea'
 
 group = 'cn.cnpcstealth'
-version = '1.0.0'
+version = '1.0.1'
 archivesBaseName = 'cnpc-stealth'
 sourceCompatibility = targetCompatibility = '1.8'
 

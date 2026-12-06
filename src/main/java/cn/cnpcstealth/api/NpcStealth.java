@@ -37,7 +37,7 @@ public final class NpcStealth {
             || !npc.getServer().isCallingFromMinecraftThread())
             throw new IllegalStateException("Use the stealth API on the server main thread");
     }
-    private StealthSettings settings() { checkThread(); return StealthSettings.read(npc); }
+    private StealthSettings settings() { checkThread(); return StealthSettings.validated(npc); }
     public StealthConfig getSettings() { return new StealthConfig(settings()); }
     public void setSettings(StealthConfig config) {
         checkThread();

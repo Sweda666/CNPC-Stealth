@@ -2,6 +2,8 @@ package cn.cnpcstealth.config;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 public final class StealthSettings {
     public static final String KEY = "CNPCStealth";
@@ -30,6 +32,19 @@ public final class StealthSettings {
     public final String[] stageLines, stageSounds;
     public final HearingSettings hearing;
     public final DialogueSettings dialogues;
+    private static final StealthSettings DEFAULTS = new StealthSettings(false, 16, 90, 25);
+    private static final Map<Entity, Cached> CACHE = new WeakHashMap<>();
+    private static final class Cached {
+        final NBTTagCompound source, snapshot;
+        final StealthSettings settings;
+        int checkedTick;
+        Cached(NBTTagCompound source, StealthSettings settings, int tick) {
+            this.source = source;
+            this.snapshot = source == null ? null : source.copy();
+            this.settings = settings;
+            checkedTick = tick;
+        }
+    }
 
     public StealthSettings(boolean enabled, double distance, double angle, double speed) {
         this(enabled, distance, angle, speed, SearchBehavior.LOOK_AROUND);
@@ -120,7 +135,7 @@ public final class StealthSettings {
             stationaryMultiplier, sneakingMultiplier, walkingMultiplier, sprintingMultiplier,
             callCompanionsOnSearch, detectedBehavior, companionCallRadius, vigilance, hearing, dialogues, false, false);
     }
-    private StealthSettings(boolean enabled, double distance, double angle, double speed,
+    public StealthSettings(boolean enabled, double distance, double angle, double speed,
                            SearchBehavior searchBehavior, boolean showAwarenessIcon, PreAlertBehavior preAlertBehavior,
                            int iconSize, int iconOffset, boolean hideIconInCombat,
                            int alertPoints, int detectedPoints, String[] stageLines, String[] stageSounds,
@@ -167,7 +182,21 @@ public final class StealthSettings {
     private static double clamp(double v, double min, double max, double fallback) {
         return Double.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
     }
-    public static StealthSettings defaults() { return new StealthSettings(false, 16, 90, 25); }
+    public static StealthSettings defaults() { return DEFAULTS.detached(); }
+    private StealthSettings detached() {
+        return new StealthSettings(enabled, distance, angle, speed, searchBehavior, showAwarenessIcon,
+            preAlertBehavior, iconSize, iconOffset, hideIconInCombat, alertPoints, detectedPoints,
+            stageLines, stageSounds, stationaryMultiplier, sneakingMultiplier, walkingMultiplier,
+            sprintingMultiplier, callCompanionsOnSearch, detectedBehavior, companionCallRadius,
+            vigilance, hearing, dialogues, ignoreFriendlyPlayers, ignoreNeutralPlayers);
+    }
+    public StealthSettings withDialoguesFrom(StealthSettings previous) {
+        return new StealthSettings(enabled, distance, angle, speed, searchBehavior, showAwarenessIcon,
+            preAlertBehavior, iconSize, iconOffset, hideIconInCombat, alertPoints, detectedPoints,
+            previous.stageLines, previous.stageSounds, stationaryMultiplier, sneakingMultiplier, walkingMultiplier,
+            sprintingMultiplier, callCompanionsOnSearch, detectedBehavior, companionCallRadius,
+            vigilance, hearing, previous.dialogues, ignoreFriendlyPlayers, ignoreNeutralPlayers);
+    }
     public boolean sameAiSettings(StealthSettings other) {
         return enabled == other.enabled && distance == other.distance && angle == other.angle
             && ignoreFriendlyPlayers == other.ignoreFriendlyPlayers && ignoreNeutralPlayers == other.ignoreNeutralPlayers
@@ -180,8 +209,30 @@ public final class StealthSettings {
             && walkingMultiplier == other.walkingMultiplier && sprintingMultiplier == other.sprintingMultiplier;
     }
     public static StealthSettings read(Entity npc) {
-        if (!npc.getEntityData().hasKey(KEY, 10)) return defaults();
-        return fromTag(npc.getEntityData().getCompoundTag(KEY));
+        return resolve(npc, true).detached();
+    }
+    /** Internal read-only view. Public script drafts and read() remain detached. */
+    public static StealthSettings cached(Entity npc) { return resolve(npc, false); }
+    public static StealthSettings validated(Entity npc) { return resolve(npc, true); }
+    private static synchronized StealthSettings resolve(Entity npc, boolean validate) {
+        NBTTagCompound data = npc.getEntityData();
+        NBTTagCompound source = data.hasKey(KEY, 10) ? data.getCompoundTag(KEY) : null;
+        Cached entry = CACHE.get(npc);
+        if (entry != null && entry.source == source) {
+            // Also observe edits made directly to nested NBT. API reads validate immediately;
+            // hot-path reads validate once per entity tick rather than once per call.
+            if (source == null || !validate && entry.checkedTick == npc.ticksExisted) return entry.settings;
+            if (source.equals(entry.snapshot)) {
+                entry.checkedTick = npc.ticksExisted;
+                return entry.settings;
+            }
+        }
+        StealthSettings settings = source == null ? DEFAULTS : fromTag(source);
+        CACHE.put(npc, new Cached(source, settings, npc.ticksExisted));
+        return settings;
+    }
+    public static synchronized void unload(net.minecraft.world.World world) {
+        CACHE.keySet().removeIf(npc -> npc.world == world);
     }
     public static StealthSettings fromTag(NBTTagCompound tag) {
         return new StealthSettings(tag.getBoolean("Enabled"), tag.getDouble("Distance"),
@@ -211,7 +262,11 @@ public final class StealthSettings {
         return values;
     }
     public void write(Entity npc) {
-        npc.getEntityData().setTag(KEY, toTag());
+        NBTTagCompound tag = toTag();
+        npc.getEntityData().setTag(KEY, tag);
+        synchronized (StealthSettings.class) {
+            CACHE.put(npc, new Cached(tag, detached(), npc.ticksExisted));
+        }
     }
     public NBTTagCompound toTag() {
         NBTTagCompound tag = new NBTTagCompound();

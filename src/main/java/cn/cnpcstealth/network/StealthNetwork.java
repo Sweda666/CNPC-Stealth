@@ -10,5 +10,6 @@ public final class StealthNetwork {
     public static void init() {
         CHANNEL.registerMessage(EditPacket.Handler.class, EditPacket.class, 0, Side.SERVER);
         CHANNEL.registerMessage(StatePacket.Handler.class, StatePacket.class, 1, Side.CLIENT);
+        CHANNEL.registerMessage(RuntimePacket.Handler.class, RuntimePacket.class, 2, Side.CLIENT);
     }
 }

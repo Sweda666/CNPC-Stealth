@@ -5,4 +5,5 @@ import cn.cnpcstealth.network.StatePacket;
 public class CommonProxy {
     public void preInit() { }
     public void receiveState(StatePacket packet) { }
+    public void receiveRuntime(cn.cnpcstealth.network.RuntimePacket packet) { }
 }

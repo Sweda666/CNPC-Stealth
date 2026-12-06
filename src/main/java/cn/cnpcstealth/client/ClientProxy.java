@@ -3,6 +3,8 @@ package cn.cnpcstealth.client;
 import cn.cnpcstealth.CommonProxy;
 import cn.cnpcstealth.compat.CnpcBridge;
 import cn.cnpcstealth.network.StatePacket;
+import cn.cnpcstealth.network.RuntimePacket;
+import cn.cnpcstealth.config.StealthSettings;
 import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
@@ -31,22 +33,31 @@ public final class ClientProxy extends CommonProxy {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc.world == null || mc.world.provider.getDimension() != packet.dimension) return;
             Entity entity = mc.world.getEntityByID(packet.id);
+            if (entity == null || entity.getUniqueID().equals(packet.uuid)) STATES.put(packet.uuid, packet);
             if (entity != null && entity.getUniqueID().equals(packet.uuid)) {
-                cn.cnpcstealth.config.StealthSettings next=packet.settings();
+                StealthSettings next=packet.settings();
                 if (!packet.editor) {
-                    net.minecraft.nbt.NBTTagCompound tag=next.toTag();
-                    cn.cnpcstealth.config.StealthSettings previous=cn.cnpcstealth.config.StealthSettings.read(entity);
-                    tag.setTag("Dialogues",previous.dialogues.toTag());
-                    for(int i=0;i<5;i++){tag.setString("Line"+i,previous.stageLines[i]);tag.setString("Sound"+i,previous.stageSounds[i]);}
-                    next=cn.cnpcstealth.config.StealthSettings.fromTag(tag);
+                    next=next.withDialoguesFrom(StealthSettings.cached(entity));
                 }
                 next.write(entity);
-                STATES.put(packet.uuid, packet);
             }
             if (mc.currentScreen instanceof GuiNPCInterface) {
                 GuiNPCInterface gui = (GuiNPCInterface) mc.currentScreen;
                 if (gui.getSubGui() instanceof StealthEditor) ((StealthEditor) gui.getSubGui()).receive(packet);
             }
+        });
+    }
+    @Override public void receiveRuntime(RuntimePacket packet) {
+        Minecraft.getMinecraft().addScheduledTask(() -> {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.world == null || mc.world.provider.getDimension() != packet.dimension) return;
+            Entity entity = mc.world.getEntityByID(packet.id);
+            StatePacket previous = STATES.get(packet.uuid);
+            if (entity == null || !entity.getUniqueID().equals(packet.uuid) || previous == null
+                || previous.id != packet.id || previous.dimension != packet.dimension) return;
+            packet.applyTo(previous);
+            previous.editor = false;
+            previous.editable = false;
         });
     }
     @SubscribeEvent public void disconnected(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {

@@ -17,12 +17,13 @@ public final class Vigilance {
     public double remainingSeconds() { return Math.max(0, expires - clock) / 20.0; }
     public UUID corpse() { return corpse; }
     public Vec3d position() { return position; }
+    public boolean ready(UUID id) { return !readyAt.containsKey(id); }
     public void tick() {
         clock++;
         readyAt.values().removeIf(deadline -> deadline <= clock);
     }
     public boolean trigger(UUID id, Vec3d point, VigilanceSettings settings) {
-        if (readyAt.containsKey(id)) return false;
+        if (!ready(id)) return false;
         long duration = (long) Math.ceil(settings.duration * 20);
         long cooldown = (long) Math.ceil(settings.cooldown * 20);
         // A body never refreshes its own still-running duration, even with cooldown zero.

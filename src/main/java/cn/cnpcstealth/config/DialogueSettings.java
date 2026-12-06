@@ -13,13 +13,37 @@ public final class DialogueSettings {
  public static Action of(String id){return valueOf(id.toUpperCase(Locale.ROOT));}
  }
  public static final class Entry { public final String text,sound; public Entry(String text,String sound){this.text=limit(text,MAX_TEXT);this.sound=limit(sound,MAX_SOUND);} public boolean empty(){return text.isEmpty()&&sound.isEmpty();} }
- private final EnumMap<Action,Entry[]> lines=new EnumMap<>(Action.class);
- public DialogueSettings(NBTTagCompound tag){for(Action a:Action.values()){Entry[] entries=new Entry[SLOTS];NBTTagList list=tag.getTagList(a.id(),10);for(int i=0;i<SLOTS;i++){NBTTagCompound t=list.getCompoundTagAt(i);entries[i]=new Entry(t.getString("Text"),t.getString("Sound"));}lines.put(a,entries);}}
- public static DialogueSettings migrate(String[] text,String[] sound){DialogueSettings d=new DialogueSettings(new NBTTagCompound());for(int i=0;i<5;i++)d=d.with(Action.values()[i],0,text[i],sound[i]);return d;}
+ private static final Entry EMPTY=new Entry("", "");
+ private static final Entry[] EMPTY_ROW=new Entry[SLOTS];
+ static { Arrays.fill(EMPTY_ROW,EMPTY); }
+ private static final DialogueSettings DEFAULTS=new DialogueSettings(new EnumMap<>(Action.class));
+ private final EnumMap<Action,Entry[]> lines;
+ private DialogueSettings(EnumMap<Action,Entry[]> lines){this.lines=lines;}
+ public static DialogueSettings defaults(){return DEFAULTS;}
+ public DialogueSettings(NBTTagCompound tag){
+  lines=new EnumMap<>(Action.class);
+  for(Action a:Action.values()){
+   if(!tag.hasKey(a.id(),9))continue;
+   NBTTagList list=tag.getTagList(a.id(),10);Entry[] entries=EMPTY_ROW.clone();boolean any=false;
+   for(int i=0;i<Math.min(SLOTS,list.tagCount());i++){
+    NBTTagCompound t=list.getCompoundTagAt(i);Entry entry=new Entry(t.getString("Text"),t.getString("Sound"));
+    if(!entry.empty()){entries[i]=entry;any=true;}
+   }
+   if(any)lines.put(a,entries);
+  }
+ }
+ public static DialogueSettings migrate(String[] text,String[] sound){DialogueSettings d=defaults();for(int i=0;i<5;i++)if(!text[i].isEmpty()||!sound[i].isEmpty())d=d.with(Action.values()[i],0,text[i],sound[i]);return d;}
  private static String limit(String value,int max){return value==null?"":value.substring(0,Math.min(value.length(),max));}
- public Entry get(Action action,int slot){if(slot<0||slot>=SLOTS)throw new IllegalArgumentException("Dialogue slot must be 0..7");return lines.get(action)[slot];}
- public DialogueSettings with(Action a,int slot,String text,String sound){get(a,slot);NBTTagCompound tag=toTag();NBTTagList list=tag.getTagList(a.id(),10);NBTTagCompound item=new NBTTagCompound();item.setString("Text",limit(text,MAX_TEXT));item.setString("Sound",limit(sound,MAX_SOUND));list.set(slot,item);return new DialogueSettings(tag);}
- public Entry random(Action a,Random rng){List<Entry> valid=new ArrayList<>();for(Entry line:lines.get(a))if(!line.empty())valid.add(line);return valid.isEmpty()?null:valid.get(rng.nextInt(valid.size()));}
- public int count(Action a){int n=0;for(Entry line:lines.get(a))if(!line.empty())n++;return n;}
- public NBTTagCompound toTag(){NBTTagCompound tag=new NBTTagCompound();for(Action a:Action.values()){NBTTagList list=new NBTTagList();for(Entry line:lines.get(a)){NBTTagCompound t=new NBTTagCompound();t.setString("Text",line.text);t.setString("Sound",line.sound);list.appendTag(t);}tag.setTag(a.id(),list);}return tag;}
+ private Entry[] row(Action a){return lines.getOrDefault(a,EMPTY_ROW);}
+ public Entry get(Action action,int slot){if(slot<0||slot>=SLOTS)throw new IllegalArgumentException("Dialogue slot must be 0..7");return row(action)[slot];}
+ public DialogueSettings with(Action a,int slot,String text,String sound){
+  get(a,slot);EnumMap<Action,Entry[]> copy=new EnumMap<>(lines);Entry[] entries=row(a).clone();
+  Entry entry=new Entry(text,sound);entries[slot]=entry.empty()?EMPTY:entry;
+  boolean any=false;for(Entry e:entries)if(!e.empty()){any=true;break;}
+  if(any)copy.put(a,entries);else copy.remove(a);
+  return copy.isEmpty()?defaults():new DialogueSettings(copy);
+ }
+ public Entry random(Action a,Random rng){int count=count(a);if(count==0)return null;int chosen=rng.nextInt(count);for(Entry line:row(a))if(!line.empty()&&chosen--==0)return line;return null;}
+ public int count(Action a){int n=0;for(Entry line:row(a))if(!line.empty())n++;return n;}
+ public NBTTagCompound toTag(){NBTTagCompound tag=new NBTTagCompound();for(Map.Entry<Action,Entry[]> row:lines.entrySet()){NBTTagList list=new NBTTagList();for(Entry line:row.getValue()){NBTTagCompound t=new NBTTagCompound();if(!line.empty()){t.setString("Text",line.text);t.setString("Sound",line.sound);}list.appendTag(t);}tag.setTag(row.getKey().id(),list);}return tag;}
 }

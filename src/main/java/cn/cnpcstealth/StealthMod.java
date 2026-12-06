@@ -8,9 +8,9 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.SidedProxy;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 
-@Mod(modid = StealthMod.MODID, name = "CNPC Stealth Mode", version = "1.0.0",
+@Mod(modid = StealthMod.MODID, name = "CNPC Stealth Mode", version = "1.0.1",
      dependencies = "required-after:customnpcs", acceptedMinecraftVersions = "[1.12.2]",
-     acceptableRemoteVersions = "[1.0.0]")
+     acceptableRemoteVersions = "[1.0.1]")
 public final class StealthMod {
     public static final String MODID = "cnpcstealth";
     @SidedProxy(clientSide = "cn.cnpcstealth.client.ClientProxy", serverSide = "cn.cnpcstealth.CommonProxy")

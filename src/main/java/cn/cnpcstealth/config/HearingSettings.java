@@ -81,7 +81,8 @@ public final class HearingSettings {
  private final NBTTagCompound data;
  public final HearingFilters filters;
  public HearingSettings(NBTTagCompound tag) { data=new NBTTagCompound(); for(Option o:Option.values()) { if(o.isGlobal())continue; double v=tag.hasKey(o.name(),99)?tag.getDouble(o.name()):o.fallback; if(!Double.isFinite(v)||v<o.min||v>o.max||o.type!=Type.NUMBER&&v!=Math.rint(v))v=o.fallback;data.setDouble(o.name(),v); } filters=HearingFilters.fromTag(tag);filters.write(data);data.setDouble(Option.IgnoreThrownItemSounds.name(),filters.presetState(SoundFilterPreset.THROWN,Collections.emptyList())==2?1:0); }
- public static HearingSettings defaults(){return new HearingSettings(new NBTTagCompound());}
+ private static final HearingSettings DEFAULTS=new HearingSettings(new NBTTagCompound());
+ public static HearingSettings defaults(){return DEFAULTS;}
  public double number(Option o){return o.isGlobal()?GlobalConfig.hearing().number(o):data.getDouble(o.name());}
  public int choice(Option o){return (int)number(o);}
  public boolean flag(Option o){return number(o)!=0;}

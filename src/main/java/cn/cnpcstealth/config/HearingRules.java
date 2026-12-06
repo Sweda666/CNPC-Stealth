@@ -8,6 +8,9 @@ public final class HearingRules {
  public final double solid,openDoor,closedDoor,glass,leaves,liquid,maxVolume,maxGain;
  public final int maxNoisesPerTick,sourceIntervalTicks;
  private final String[] blocks,sounds;
+ private final Map<String,SoundRule> soundRules=new HashMap<>();
+ private final Map<String,SoundRule> defaultSoundRules=new java.util.concurrent.ConcurrentHashMap<>();
+ private final Map<IBlockState,Double> blockTransmission=new java.util.concurrent.ConcurrentHashMap<>();
  private final Map<HearingSettings.Option,Double> globalOptions=new EnumMap<>(HearingSettings.Option.class);
  public HearingRules(Configuration c){
  for(HearingSettings.Option option:HearingSettings.Option.values())if(option.isGlobal()){
@@ -34,6 +37,7 @@ public final class HearingRules {
  sourceIntervalTicks=c.getInt("sourceIntervalTicks","hearing",4,1,200,"Minimum ticks between the same category at a source.");
  blocks=c.getStringList("blockTransmission","hearing",new String[0],"Overrides: namespace:block[property=value]=0.5 or namespace:block=0.5. Last match wins.");
  sounds=c.getStringList("soundOverrides","hearing",new String[0],"Exact ID overrides: namespace:sound|category|rangeMultiplier|gainMultiplier|enabled. Example minecraft:block.note.harp|decoy|2|1|true.");
+ for(String entry:sounds){String[] p=entry.split("\\|",-1);if(p.length!=5)continue;try{double r=Double.parseDouble(p[2]),g=Double.parseDouble(p[3]);if(Double.isFinite(r)&&Double.isFinite(g)&&r>=0&&r<=16&&g>=0&&g<=1000)soundRules.put(p[0].trim(),new SoundRule(p[1].trim(),r,g,Boolean.parseBoolean(p[4].trim())));}catch(NumberFormatException ignored){}}
  }
  public static HearingRules defaults(){return new HearingRules(new Configuration());}
  public double number(HearingSettings.Option option){Double value=globalOptions.get(option);if(value==null)throw new IllegalArgumentException(option+" is a per-NPC setting");return value;}
@@ -45,8 +49,11 @@ public final class HearingRules {
  public boolean ignoresOcclusion(){return number(HearingSettings.Option.Occlusion)==0||number(HearingSettings.Option.OcclusionMultiplier)==0;}
  public double attenuate(double transmission){return ignoresOcclusion()?1:Math.pow(transmission,number(HearingSettings.Option.OcclusionMultiplier));}
  public static final class SoundRule {public final String category;public final double range,gain;public final boolean enabled;SoundRule(String c,double r,double g,boolean e){category=c;range=r;gain=g;enabled=e;}}
- public SoundRule sound(String id,String category){SoundRule result=new SoundRule(category,1,1,true);for(String entry:sounds){String[] p=entry.split("\\|",-1);if(p.length!=5||!p[0].trim().equals(id))continue;try{double r=Double.parseDouble(p[2]),g=Double.parseDouble(p[3]);if(Double.isFinite(r)&&Double.isFinite(g)&&r>=0&&r<=16&&g>=0&&g<=1000)result=new SoundRule(p[1].trim(),r,g,Boolean.parseBoolean(p[4].trim()));}catch(NumberFormatException ignored){}}return result;}
+ public SoundRule sound(String id,String category){SoundRule override=soundRules.get(id);return override!=null?override:defaultSoundRules.computeIfAbsent(category,c->new SoundRule(c,1,1,true));}
  public double transmission(IBlockState state){
+ return blockTransmission.computeIfAbsent(state,this::calculateTransmission);
+ }
+ private double calculateTransmission(IBlockState state){
  String id=String.valueOf(state.getBlock().getRegistryName());double result;
  Boolean open=null;for(IProperty<?> p:state.getPropertyKeys())if(p.getName().equals("open"))open=Boolean.parseBoolean(String.valueOf(state.getValue(p)));
  if(open!=null)result=open?openDoor:closedDoor;

@@ -3,6 +3,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 import cn.cnpcstealth.config.*;
 import cn.cnpcstealth.compat.CnpcBridge;
+import cn.cnpcstealth.ai.NpcRegistry;
 import net.minecraft.world.*;
 import net.minecraft.entity.*;
 import net.minecraft.entity.player.*;
@@ -41,8 +42,8 @@ public final class HearingSystem {
  Listener l=WORLDS.get(w);if(l!=null)l.enqueue(new Noise(source,sourceId,sound,category,at,volume,w.getTotalWorldTime(),movement,broadcast),()->true);
  }
  private static void pending(World w,Entity source,String sound,String category,Vec3d at,double volume,BooleanSupplier valid){if(w.isRemote)return;Listener l=WORLDS.get(w);if(l!=null)l.enqueue(new Noise(source,null,sound,category,at,volume,w.getTotalWorldTime()),valid);}
- @SubscribeEvent public void load(WorldEvent.Load e){if(!e.getWorld().isRemote&&!WORLDS.containsKey(e.getWorld())){Listener l=new Listener(e.getWorld());WORLDS.put(e.getWorld(),l);e.getWorld().addEventListener(l);}}
- @SubscribeEvent public void unload(WorldEvent.Unload e){Listener l=WORLDS.remove(e.getWorld());if(l!=null)e.getWorld().removeEventListener(l);HearingController.unload(e.getWorld());}
+ @SubscribeEvent public void load(WorldEvent.Load e){if(!e.getWorld().isRemote&&!WORLDS.containsKey(e.getWorld())){Listener l=new Listener(e.getWorld());WORLDS.put(e.getWorld(),l);e.getWorld().addEventListener(l);for(Entity entity:e.getWorld().loadedEntityList)l.onEntityAdded(entity);}}
+ @SubscribeEvent public void unload(WorldEvent.Unload e){if(e.getWorld().isRemote)return;Listener l=WORLDS.remove(e.getWorld());if(l!=null)e.getWorld().removeEventListener(l);HearingController.unload(e.getWorld());NpcRegistry.unload(e.getWorld());}
  @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)public void broken(BlockEvent.BreakEvent e){IBlockState before=e.getState();pending(e.getWorld(),e.getPlayer(),"cnpcstealth:block_break","block",new Vec3d(e.getPos()).add(.5,.5,.5),1,()->!e.isCanceled()&&!e.getWorld().getBlockState(e.getPos()).equals(before));}
  @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)public void placed(BlockEvent.EntityPlaceEvent e){IBlockState after=e.getPlacedBlock();pending(e.getWorld(),e.getEntity(),"cnpcstealth:block_place","block",new Vec3d(e.getPos()).add(.5,.5,.5),1,()->!e.isCanceled()&&e.getWorld().getBlockState(e.getPos()).equals(after));}
  @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)public void interact(PlayerInteractEvent.RightClickBlock e){IBlockState before=e.getWorld().getBlockState(e.getPos());net.minecraft.inventory.Container container=e.getEntityPlayer().openContainer;Vec3d at=new Vec3d(e.getPos()).add(.5,.5,.5);
@@ -82,13 +83,17 @@ public final class HearingSystem {
  private static final class Listener implements IWorldEventListener {
   final World world;final List<Pending> queue=new ArrayList<>();final List<Suppression> suppression=new ArrayList<>();final Map<UUID,Motion> motion=new HashMap<>();
   final Map<UUID,NoiseGate> gates=new HashMap<>();final NoiseAttribution attribution=new NoiseAttribution();
+  final Set<EntityLivingBase> motionSources=new HashSet<>();
   Listener(World world){this.world=world;}
   synchronized void enqueue(Noise n,BooleanSupplier valid){if(queue.size()<GlobalConfig.hearing().maxNoisesPerTick*2)queue.add(new Pending(n,valid));}
   void flush(){
-   Map<EntityLiving,HearingSettings> settings=new HashMap<>();List<EntityLiving> listeners=new ArrayList<>();for(Entity e:world.loadedEntityList)if(e instanceof EntityLiving&&CnpcBridge.isNpc(e)&&e.isEntityAlive()&&!((EntityLiving)e).isAIDisabled()){StealthSettings s=StealthSettings.read(e);if(s.enabled&&s.hearing.flag(Enabled)){listeners.add((EntityLiving)e);settings.put((EntityLiving)e,s.hearing);}}
+   Map<EntityLiving,HearingSettings> settings=new HashMap<>();ListenerIndex listeners=new ListenerIndex();
+   for(EntityLiving npc:NpcRegistry.listeners(world))if(npc.isEntityAlive()&&!npc.isAIDisabled()){
+    StealthSettings s=StealthSettings.cached(npc);if(s.enabled&&s.hearing.flag(Enabled)){listeners.add(npc);settings.put(npc,s.hearing);}
+   }
    long tick=world.getTotalWorldTime();suppression.removeIf(s->s.until<tick);
-   if(listeners.isEmpty()){queue.clear();motion.clear();gates.clear();return;}
-   Set<UUID> active=new HashSet<>();for(EntityLiving npc:listeners)active.add(npc.getUniqueID());gates.keySet().retainAll(active);
+   if(settings.isEmpty()){queue.clear();motion.clear();gates.clear();return;}
+   Set<UUID> active=new HashSet<>();for(EntityLiving npc:settings.keySet())active.add(npc.getUniqueID());gates.keySet().retainAll(active);
    sampleMotion(listeners);
    List<Noise> noises=new ArrayList<>();List<Pending> snapshot;
    synchronized(this){snapshot=new ArrayList<>(queue);queue.clear();}
@@ -104,17 +109,25 @@ public final class HearingSystem {
     // An explicitly disabled real throw sound must not reappear through its known action adapter.
     if(n.filterSound!=null&&!rules.sound(n.filterSound,Noise.classify(n.filterSound)).enabled)continue;
     HearingRules.SoundRule rule=rules.sound(n.sound,n.category);if(!rule.enabled||!rules.accepts(rule.category))continue;Noise noise=rule.category.equals(n.category)?n:n.withCategory(rule.category);
-    double volume=Math.min(rules.maxVolume,Math.max(0,noise.volume));for(EntityLiving npc:listeners){HearingSettings s=settings.get(npc);if(!HearingController.accepts(npc,noise,s))continue;
-     // Filtering precedes coalescing: one NPC may restore a raw sound while another keeps its adapter.
-     if(!gates.computeIfAbsent(npc.getUniqueID(),id->new NoiseGate()).accept(noise,tick,rules.sourceIntervalTicks))continue;
-     double movementMultiplier=noise.movement.multiplier(s,noise.category);if(movementMultiplier==0)continue;double distance=npc.getPositionEyes(1).distanceTo(noise.position);if(distance>s.number(MaxDistance))continue;
-     double transmission=SoundPropagation.transmission(world,noise.position,npc.getPositionEyes(1),rules);
-     double intensity=SoundPropagation.intensity(distance,volume,s.number(RangeMultiplier)*rule.range,s.number(MaxDistance),transmission);if(intensity<=0||intensity<s.number(MinIntensity))continue;
+    double volume=Math.min(rules.maxVolume,Math.max(0,noise.volume));
+    listeners.forEachNear(noise.position,128,npc->{
+     HearingSettings s=settings.get(npc);Vec3d ears=npc.getPositionEyes(1);
+     double radius=SoundPropagation.radius(volume,s.number(RangeMultiplier)*rule.range,s.number(MaxDistance));
+     if(ears.squareDistanceTo(noise.position)>=radius*radius)return;
+     double movementMultiplier=noise.movement.multiplier(s,noise.category);if(movementMultiplier==0)return;
+     if(!HearingController.accepts(npc,noise,s))return;
+     // Filtering still precedes coalescing, so per-NPC raw-sound overrides remain independent.
+     if(!gates.computeIfAbsent(npc.getUniqueID(),id->new NoiseGate()).accept(noise,tick,rules.sourceIntervalTicks))return;
+     double distance=ears.distanceTo(noise.position);
+     double unobstructed=SoundPropagation.intensity(distance,volume,s.number(RangeMultiplier)*rule.range,s.number(MaxDistance),1);
+     if(unobstructed<=0||unobstructed<s.number(MinIntensity))return;
+     double transmission=SoundPropagation.transmission(world,noise.position,ears,rules);
+     double intensity=unobstructed*transmission;if(intensity<=0||intensity<s.number(MinIntensity))return;
      double gain=Math.min(rules.maxGain,s.number(BaseSuspicion)*s.number(GainMultiplier)*rule.gain*intensity*movementMultiplier);if(gain>0)HearingController.hear(npc,noise,intensity,gain);
-    }
+    });
    }
   }
-  private void sampleMotion(List<EntityLiving> listeners){Set<UUID> present=new HashSet<>();for(Entity e:world.loadedEntityList){if(!(e instanceof EntityLivingBase)||!e.isEntityAlive())continue;boolean near=false;for(EntityLiving npc:listeners)if(npc.getDistanceSq(e)<=128*128){near=true;break;}if(!near)continue;
+  private void sampleMotion(ListenerIndex listeners){Set<UUID> present=new HashSet<>();for(Entity e:motionSources){if(!e.isEntityAlive()||!listeners.anyWithin(e.posX,e.posY,e.posZ,128))continue;
    present.add(e.getUniqueID());Motion m=motion.get(e.getUniqueID());if(m==null){m=new Motion();m.x=e.posX;m.y=e.posY;m.z=e.posZ;m.grounded=e.onGround;m.water=e.isInWater();motion.put(e.getUniqueID(),m);continue;}
    double dx=e.posX-m.x,dz=e.posZ-m.z,travel=Math.sqrt(dx*dx+dz*dz);MovementState movement=MovementState.of(travel*travel>0.0001,e.isSneaking(),e.isSprinting());boolean sprinting=movement==MovementState.SPRINTING;
    if(travel<4&&e.onGround&&!e.isRiding()&&!e.isInWater()) {m.stride+=travel;double interval=sprinting?1.15:.8;if(m.stride>=interval){m.stride%=interval;IBlockState floor=world.getBlockState(new BlockPos(e.posX,e.posY-.2,e.posZ));net.minecraft.block.SoundType type=floor.getBlock().getSoundType(floor,world,new BlockPos(e.posX,e.posY-.2,e.posZ),e);
@@ -130,7 +143,8 @@ public final class HearingSystem {
    if(world.getMinecraftServer()!=null&&!world.getMinecraftServer().isCallingFromMinecraftThread()){world.getMinecraftServer().addScheduledTask(()->playSoundToAllNearExcept(excluded,sound,category,x,y,z,volume,pitch));return;}
    String id=String.valueOf(sound.getRegistryName()),group=Noise.classify(id);Vec3d at=new Vec3d(x,y,z);Entity source=null;
    if(MovementState.isFootstep(group)){
-    FootstepSources.Match match=FootstepSources.resolve(at,world.loadedEntityList);
+    if(NpcRegistry.listeners(world).isEmpty())return;
+    FootstepSources.Match match=FootstepSources.resolve(at,world.getEntitiesWithinAABB(EntityLivingBase.class,new AxisAlignedBB(x-.501,y-.751,z-.501,x+.501,y+.751,z+.501)));
     // Overlapping actors are covered individually by motion sampling, without guessing identity.
     if(match.ambiguous)return;source=match.source;
     // Once tracked, moving actors use one authoritative stride stream even when
@@ -148,6 +162,8 @@ public final class HearingSystem {
   public void notifyLightSet(BlockPos p){}public void markBlockRangeForRenderUpdate(int a,int b,int c,int d,int e,int f){}
   public void spawnParticle(int id,boolean a,double x,double y,double z,double dx,double dy,double dz,int... args){}
   public void spawnParticle(int id,boolean a,boolean b,double x,double y,double z,double dx,double dy,double dz,int... args){}
-  public void onEntityAdded(Entity e){}public void onEntityRemoved(Entity e){}public void sendBlockBreakProgress(int id,BlockPos p,int n){}
+  public void onEntityAdded(Entity e){if(e instanceof EntityLivingBase)motionSources.add((EntityLivingBase)e);if(e instanceof EntityLiving&&CnpcBridge.isNpc(e))NpcRegistry.observe((EntityLiving)e,StealthSettings.cached(e));}
+  public void onEntityRemoved(Entity e){motionSources.remove(e);motion.remove(e.getUniqueID());gates.remove(e.getUniqueID());NpcRegistry.removed(e);}
+  public void sendBlockBreakProgress(int id,BlockPos p,int n){}
  }
 }
