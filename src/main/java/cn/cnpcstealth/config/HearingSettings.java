@@ -81,7 +81,8 @@ public final class HearingSettings {
  private final CompoundTag data;
  public final HearingFilters filters;
  public HearingSettings(CompoundTag tag) { data=new CompoundTag(); for(Option o:Option.values()) { if(o.isGlobal())continue; double v=tag.contains(o.name(),99)?tag.getDouble(o.name()):o.fallback; if(!Double.isFinite(v)||v<o.min||v>o.max||o.type!=Type.NUMBER&&v!=Math.rint(v))v=o.fallback;data.putDouble(o.name(),v); } filters=HearingFilters.fromTag(tag);filters.write(data);data.putDouble(Option.IgnoreThrownItemSounds.name(),filters.presetState(SoundFilterPreset.THROWN,Collections.emptyList())==2?1:0); }
- public static HearingSettings defaults(){return new HearingSettings(new CompoundTag());}
+ private static final HearingSettings DEFAULTS=new HearingSettings(new CompoundTag());
+ public static HearingSettings defaults(){return DEFAULTS;}
  public double number(Option o){return o.isGlobal()?GlobalConfig.hearing().number(o):data.getDouble(o.name());}
  public int choice(Option o){return (int)number(o);}
  public boolean flag(Option o){return number(o)!=0;}

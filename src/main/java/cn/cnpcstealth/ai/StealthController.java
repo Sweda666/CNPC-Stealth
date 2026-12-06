@@ -37,7 +37,6 @@ public final class StealthController {
 
     private static void say(Mob npc, cn.cnpcstealth.config.DialogueSettings.Action action) { StealthDialogue.say(npc,action); }
     private static final Map<Mob, State> STATES = new WeakHashMap<>();
-    private static final Map<Mob, RuntimePacket> RUNTIME = new WeakHashMap<>();
 
     public static final class Memory {
         public final Awareness awareness = new Awareness();
@@ -63,6 +62,9 @@ public final class StealthController {
         final Deque<PendingStage> events = new ArrayDeque<>();
         final List<LivingDamageEvent> pendingDamage = new ArrayList<>();
         boolean changingTarget;
+        StealthSettings syncedSettings;
+        RuntimePacket syncedRuntime;
+        int fullSyncTick;
     }
     private static final class PendingStage {
         final UUID player;
@@ -335,7 +337,8 @@ public final class StealthController {
         // Test the body near the ground, not its former standing eye height.
         for (Mob body : npc.level().getEntitiesOfClass(Mob.class,
             npc.getBoundingBox().inflate(settings.distance, Math.max(3, settings.distance * 0.5), settings.distance))) {
-            if (body == npc || !CnpcBridge.isCorpseEvidence(body) || !CnpcBridge.sameFaction(npc, body)) continue;
+            if (body == npc || !s.vigilance.ready(body.getUUID())
+                || !CnpcBridge.isCorpseEvidence(body) || !CnpcBridge.sameFaction(npc, body)) continue;
             if (!Awareness.inSector(body.getX() - npc.getX(), body.getZ() - npc.getZ(), npc.yHeadRot,
                 settings.distance, settings.angle) || Math.abs(body.getY() - npc.getY()) > Math.max(3, settings.distance * 0.5)) continue;
             Vec3 point = new Vec3(body.getX(), body.getY(), body.getZ());
@@ -345,10 +348,7 @@ public final class StealthController {
     }
 
     public static void syncNow(Mob npc) {
-        if (npc.isAddedToWorld()) {
-            StealthNetwork.CHANNEL.sendToAllTracking(StatePacket.of(npc, false, false), npc);
-            RUNTIME.put(npc, RuntimePacket.of(npc));
-        }
+        if (npc.isAddedToWorld()) sync(npc, state(npc), true);
     }
 
     /** Called from the transformed CNPC method, including script/guard/faction targeting. */
@@ -403,7 +403,6 @@ public final class StealthController {
         // Pending events reference their victim. Release them even if no final tick runs.
         if (!event.getLevel().isClientSide()) {
             STATES.keySet().removeIf(npc -> npc.level() == event.getLevel());
-            RUNTIME.keySet().removeIf(npc -> npc.level() == event.getLevel());
             if (event.getLevel() instanceof Level level) NpcRegistry.unload(level);
         }
     }
@@ -437,7 +436,7 @@ public final class StealthController {
         if ((!settings.enabled && !receivedSearch) || !npc.isAlive() || npc.isNoAi()) {
             if (!s.players.isEmpty() || s.investigation != null || s.vigilance.active() || cn.cnpcstealth.hearing.HearingController.stage(npc)>=0)
                 reset(npc, settings.enabled ? "unavailable" : "disabled");
-            if (settings.enabled) sync(npc);
+            if (settings.enabled || s.syncedSettings != settings) sync(npc, s, false);
             return;
         }
         // CNPC rebuilds its AI list after edits; reinstall our task after each rebuild.
@@ -459,7 +458,7 @@ public final class StealthController {
             // A temporary shared search also works for companions using CNPC's original perception.
             advanceInvestigation(npc, s, settings);
             refresh(npc, s, settings);
-            sync(npc);
+            sync(npc, s, false);
             return;
         }
         updateVigilance(npc, s, settings);
@@ -531,7 +530,7 @@ public final class StealthController {
         s.preAlert.endTick(settings.preAlertBehavior, s.maximum, s.stage != 0 || npc.getTarget() != null,
             settings.alertPoints,
             eyes, originalYaw, originalPitch);
-        sync(npc);
+        sync(npc, s, false);
     }
     private static void speakStageTransition(Mob npc, int[] slots, StealthSettings settings) {
         if (!(npc instanceof EntityNPCInterface)) return;
@@ -583,11 +582,25 @@ public final class StealthController {
             npc.setYRot(s.preAlert.yaw());
         }
     }
-    private void sync(Mob npc) {
-        if (npc.tickCount % 5 != 0 || !npc.isAddedToWorld()) return;
-        RuntimePacket next = RuntimePacket.of(npc), previous = RUNTIME.put(npc, next);
-        if (previous == null || !previous.sameState(next))
+    private static void sync(Mob npc, State state, boolean force) {
+        if (!npc.isAddedToWorld()) return;
+        StealthSettings settings = StealthSettings.cached(npc);
+        int tick = npc.tickCount;
+        boolean full = state.syncedSettings != settings || tick < state.fullSyncTick || tick - state.fullSyncTick >= 200;
+        RuntimePacket previous = state.syncedRuntime;
+        if (!full && !force && tick % 5 != 0 && previous.matchesPhase(npc, state)) return;
+
+        RuntimePacket next = RuntimePacket.of(npc, state, settings.hearing);
+        if (full) {
+            StealthNetwork.CHANNEL.sendToAllTracking(StatePacket.of(next, settings, false, false), npc);
+            state.syncedSettings = settings;
+            state.fullSyncTick = tick;
+        } else if (force || !next.sameState(previous)) {
             StealthNetwork.CHANNEL.sendToAllTracking(next, npc);
+        } else {
+            return;
+        }
+        state.syncedRuntime = next;
     }
 
     private static final class InvestigationAI extends Goal {

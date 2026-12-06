@@ -22,10 +22,13 @@ public final class RuntimePacket {
     public String hearingSource = "";
 
     public static RuntimePacket of(Mob npc) {
+        return of(npc, StealthController.existingState(npc), StealthSettings.cached(npc).hearing);
+    }
+
+    public static RuntimePacket of(Mob npc, StealthController.State state, HearingSettings settings) {
         RuntimePacket p = new RuntimePacket();
         p.id = npc.getId(); p.uuid = npc.getUUID();
         p.dimension = npc.level().dimension().location().toString();
-        StealthController.State state = StealthController.existingState(npc);
         if (state != null) {
             p.awareness = state.maximum; p.stage = state.stage;
             p.vigilant = state.vigilance.active(); p.vigilanceRemaining = state.vigilance.remainingSeconds();
@@ -33,7 +36,6 @@ public final class RuntimePacket {
         if (npc.getTarget() instanceof Player player) p.combatTarget = player.getUUID();
         HearingController.Runtime hearing = HearingController.existingState(npc);
         if (hearing != null) {
-            HearingSettings settings = StealthSettings.cached(npc).hearing;
             p.hearingSuspicion = hearing.memory.maximum(settings);
             p.hearingStage = hearing.memory.stage();
             net.minecraft.world.phys.Vec3 position = HearingController.position(hearing);
@@ -49,6 +51,15 @@ public final class RuntimePacket {
             }
         }
         return p;
+    }
+
+    public boolean matchesPhase(Mob npc, StealthController.State state) {
+        HearingController.Runtime hearing = HearingController.existingState(npc);
+        UUID target = npc.getTarget() instanceof Player player ? player.getUUID() : null;
+        return stage == state.stage && vigilant == state.vigilance.active()
+            && hearingStage == (hearing == null ? -1 : hearing.memory.stage())
+            && hearingInvestigating == (hearing != null && hearing.memory.investigating && !hearing.busy)
+            && Objects.equals(combatTarget, target);
     }
 
     public boolean sameState(RuntimePacket p) {
