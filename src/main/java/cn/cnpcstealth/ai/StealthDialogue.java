@@ -11,7 +11,7 @@ public final class StealthDialogue {
  private StealthDialogue(){}
  public static void say(Mob entity,Action action){
  if(!(entity instanceof EntityNPCInterface)||!entity.isAlive()||entity.level().isClientSide)return;
- EntityNPCInterface npc=(EntityNPCInterface)entity;StealthSettings settings=StealthSettings.read(npc);
+ EntityNPCInterface npc=(EntityNPCInterface)entity;StealthSettings settings=StealthSettings.cached(npc);
  EnumMap<Action,Long> last=LAST.computeIfAbsent(npc,k->new EnumMap<>(Action.class));long now=npc.level().getGameTime();
  long delay=Math.round(settings.hearing.number(HearingSettings.Option.DialogueCooldown)*20);
  Long previous=last.get(action);if(previous!=null&&now-previous<delay)return;

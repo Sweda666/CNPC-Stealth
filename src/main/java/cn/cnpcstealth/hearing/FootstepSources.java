@@ -14,7 +14,7 @@ final class FootstepSources {
         Match(Entity source, boolean ambiguous) { this.source = source; this.ambiguous = ambiguous; }
     }
 
-    static Match resolve(Vec3 position, Iterable<Entity> entities) {
+    static Match resolve(Vec3 position, Iterable<? extends Entity> entities) {
         Entity result = null;
         for (Entity entity : entities) {
             if (!(entity instanceof LivingEntity) || !entity.isAlive()

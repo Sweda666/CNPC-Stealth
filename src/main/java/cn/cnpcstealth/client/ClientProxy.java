@@ -1,6 +1,7 @@
 package cn.cnpcstealth.client;
 import cn.cnpcstealth.CommonProxy;
 import cn.cnpcstealth.network.StatePacket;
+import cn.cnpcstealth.network.RuntimePacket;
 import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,6 +20,11 @@ public final class ClientProxy extends CommonProxy {
    var next=packet.settings();if(!packet.editor){var tag=next.toTag();var previous=cn.cnpcstealth.config.StealthSettings.read(entity);tag.put("Dialogues",previous.dialogues.toTag());for(int i=0;i<5;i++){tag.putString("Line"+i,previous.stageLines[i]);tag.putString("Sound"+i,previous.stageSounds[i]);}next=cn.cnpcstealth.config.StealthSettings.fromTag(tag);}next.write(entity);STATES.put(packet.uuid,packet);
   }
   Screen screen=mc.screen;for(int i=0;i<8&&screen instanceof GuiBasic gui;i++){if(gui instanceof StealthEditor editor){editor.receive(packet);break;}screen=gui.wrapper.subgui;}
+ }
+ @Override public void receiveRuntime(RuntimePacket packet){Minecraft mc=Minecraft.getInstance();if(mc.level==null||!mc.level.dimension().location().toString().equals(packet.dimension))return;
+  StatePacket previous=STATES.get(packet.uuid);var entity=mc.level.getEntity(packet.id);
+  if(previous==null||entity==null||!entity.getUUID().equals(packet.uuid))return;
+  packet.applyTo(previous);
  }
  @SubscribeEvent public void logout(ClientPlayerNetworkEvent.LoggingOut e){STATES.clear();icons.clear();}
  @SubscribeEvent public void tick(TickEvent.ClientTickEvent e){if(e.phase!=TickEvent.Phase.END)return;Minecraft mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();icons.clear();return;}STATES.entrySet().removeIf(item->{var p=item.getValue();var entity=mc.level.getEntity(p.id);return !p.dimension.equals(mc.level.dimension().location().toString())||entity==null||!entity.getUUID().equals(item.getKey());});}

@@ -2,6 +2,8 @@ package cn.cnpcstealth.config;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.nbt.CompoundTag;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 public final class StealthSettings {
     public static final String KEY = "CNPCStealth";
@@ -30,6 +32,19 @@ public final class StealthSettings {
     public final String[] stageLines, stageSounds;
     public final HearingSettings hearing;
     public final DialogueSettings dialogues;
+    private static final StealthSettings DEFAULTS = new StealthSettings(false, 16, 90, 25);
+    private static final Map<Entity, Cached> CACHE = new WeakHashMap<>();
+    private static final class Cached {
+        final CompoundTag source, snapshot;
+        final StealthSettings settings;
+        long checkedTick;
+        Cached(CompoundTag source, StealthSettings settings, long tick) {
+            this.source = source;
+            this.snapshot = source == null ? null : source.copy();
+            this.settings = settings;
+            this.checkedTick = tick;
+        }
+    }
 
     public StealthSettings(boolean enabled, double distance, double angle, double speed) {
         this(enabled, distance, angle, speed, SearchBehavior.LOOK_AROUND);
@@ -167,7 +182,22 @@ public final class StealthSettings {
     private static double clamp(double v, double min, double max, double fallback) {
         return Double.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
     }
-    public static StealthSettings defaults() { return new StealthSettings(false, 16, 90, 25); }
+    public static StealthSettings defaults() { return DEFAULTS.detached(); }
+    private StealthSettings detached() {
+        return new StealthSettings(enabled, distance, angle, speed, searchBehavior, showAwarenessIcon,
+            preAlertBehavior, iconSize, iconOffset, hideIconInCombat, alertPoints, detectedPoints,
+            stageLines, stageSounds, stationaryMultiplier, sneakingMultiplier, walkingMultiplier,
+            sprintingMultiplier, callCompanionsOnSearch, detectedBehavior, companionCallRadius,
+            vigilance, hearing, dialogues, ignoreFriendlyPlayers, ignoreNeutralPlayers);
+    }
+    public StealthSettings withDialoguesFrom(StealthSettings previous) {
+        return new StealthSettings(enabled, distance, angle, speed, searchBehavior, showAwarenessIcon,
+            preAlertBehavior, iconSize, iconOffset, hideIconInCombat, alertPoints, detectedPoints,
+            previous.stageLines, previous.stageSounds, stationaryMultiplier, sneakingMultiplier,
+            walkingMultiplier, sprintingMultiplier, callCompanionsOnSearch, detectedBehavior,
+            companionCallRadius, vigilance, hearing, previous.dialogues, ignoreFriendlyPlayers,
+            ignoreNeutralPlayers);
+    }
     public boolean sameAiSettings(StealthSettings other) {
         return enabled == other.enabled && distance == other.distance && angle == other.angle
             && ignoreFriendlyPlayers == other.ignoreFriendlyPlayers && ignoreNeutralPlayers == other.ignoreNeutralPlayers
@@ -180,8 +210,30 @@ public final class StealthSettings {
             && walkingMultiplier == other.walkingMultiplier && sprintingMultiplier == other.sprintingMultiplier;
     }
     public static StealthSettings read(Entity npc) {
-        if (!npc.getPersistentData().contains(KEY, 10)) return defaults();
-        return fromTag(npc.getPersistentData().getCompound(KEY));
+        return resolve(npc, true).detached();
+    }
+    /** Internal read-only view for server hot paths. Callers must not mutate nested settings. */
+    public static StealthSettings cached(Entity npc) { return resolve(npc, false); }
+    /** Force an immediate NBT validation, used by API and editor boundaries. */
+    public static StealthSettings validated(Entity npc) { return resolve(npc, true); }
+    private static synchronized StealthSettings resolve(Entity npc, boolean validate) {
+        CompoundTag data = npc.getPersistentData();
+        CompoundTag source = data.contains(KEY, 10) ? data.getCompound(KEY) : null;
+        Cached entry = CACHE.get(npc);
+        long tick = npc.tickCount;
+        if (entry != null && entry.source == source) {
+            if (source == null || (!validate && entry.checkedTick == tick)) return entry.settings;
+            if (source.equals(entry.snapshot)) {
+                entry.checkedTick = tick;
+                return entry.settings;
+            }
+        }
+        StealthSettings settings = source == null ? DEFAULTS : fromTag(source);
+        CACHE.put(npc, new Cached(source, settings, tick));
+        return settings;
+    }
+    public static synchronized void unload(net.minecraft.world.level.Level level) {
+        CACHE.keySet().removeIf(npc -> npc.level() == level);
     }
     public static StealthSettings fromTag(CompoundTag tag) {
         return new StealthSettings(tag.getBoolean("Enabled"), tag.getDouble("Distance"),
@@ -211,7 +263,11 @@ public final class StealthSettings {
         return values;
     }
     public void write(Entity npc) {
-        npc.getPersistentData().put(KEY, toTag());
+        CompoundTag tag = toTag();
+        npc.getPersistentData().put(KEY, tag);
+        synchronized (StealthSettings.class) {
+            CACHE.put(npc, new Cached(tag, detached(), npc.tickCount));
+        }
     }
     public CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();

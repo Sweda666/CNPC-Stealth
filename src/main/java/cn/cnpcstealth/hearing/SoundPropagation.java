@@ -6,7 +6,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 public final class SoundPropagation {
  private SoundPropagation(){}
- public static double intensity(double distance,double volume,double rangeMultiplier,double maximum,double transmission){double radius=Math.min(maximum,16*Math.max(1,volume)*rangeMultiplier);return radius<=0||distance>=radius?0:Math.max(0,volume)*(1-distance/radius)*transmission;}
+ public static double radius(double volume,double rangeMultiplier,double maximum){return Math.min(maximum,16*Math.max(1,volume)*rangeMultiplier);}
+ public static double intensity(double distance,double volume,double rangeMultiplier,double maximum,double transmission){double radius=radius(volume,rangeMultiplier,maximum);return radius<=0||distance>=radius?0:Math.max(0,volume)*(1-distance/radius)*transmission;}
  /** Visit grid cells once; never load chunks. Endpoint cells belong to source/listener. */
  public static double transmission(Level w,Vec3 from,Vec3 to,HearingRules rules){
  if(rules.ignoresOcclusion())return 1;

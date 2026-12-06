@@ -47,13 +47,13 @@ public final class StatePacket {
     public double walkingMultiplier = StealthSettings.DEFAULT_WALKING_MULTIPLIER;
     public double sprintingMultiplier = StealthSettings.DEFAULT_SPRINTING_MULTIPLIER;
     public HearingSettings hearing = HearingSettings.defaults();
-    public DialogueSettings dialogues = new DialogueSettings(new net.minecraft.nbt.CompoundTag());
+    public DialogueSettings dialogues = DialogueSettings.defaults();
     public StatePacket() { }
     public boolean isFighting(UUID viewer) { return viewer != null && viewer.equals(combatTarget); }
     public static StatePacket of(Mob npc, boolean editor, boolean editable) {
         StatePacket p = new StatePacket();
-        StealthSettings settings = StealthSettings.read(npc);
-        StealthController.State s = StealthController.state(npc);
+        StealthSettings settings = StealthSettings.cached(npc);
+        StealthController.State s = StealthController.existingState(npc);
         p.id = npc.getId(); p.uuid = npc.getUUID(); p.dimension = npc.level().dimension().location().toString();
         p.enabled = settings.enabled; p.distance = settings.distance; p.angle = settings.angle; p.speed = settings.speed;
         p.ignoreFriendlyPlayers = settings.ignoreFriendlyPlayers; p.ignoreNeutralPlayers = settings.ignoreNeutralPlayers;
@@ -64,21 +64,21 @@ public final class StatePacket {
         p.detectedBehavior = settings.detectedBehavior.id;
         p.companionCallRadius = settings.companionCallRadius;
         p.vigilance = settings.vigilance; p.hearing=settings.hearing; if(editor)p.dialogues=settings.dialogues;
-        cn.cnpcstealth.hearing.HearingController.Runtime h=cn.cnpcstealth.hearing.HearingController.state(npc);
-        p.hearingSuspicion=h.memory.maximum(settings.hearing);p.hearingStage=h.memory.stage();
-        net.minecraft.world.phys.Vec3 hp=cn.cnpcstealth.hearing.HearingController.position(npc);
+        cn.cnpcstealth.hearing.HearingController.Runtime h=cn.cnpcstealth.hearing.HearingController.existingState(npc);
+        p.hearingSuspicion=h==null?0:h.memory.maximum(settings.hearing);p.hearingStage=h==null?-1:h.memory.stage();
+        net.minecraft.world.phys.Vec3 hp=h==null?null:cn.cnpcstealth.hearing.HearingController.position(h);
         p.hasHeardPosition=hp!=null;if(hp!=null){p.heardX=hp.x;p.heardY=hp.y;p.heardZ=hp.z;}
-        p.hearingSource=h.memory.selectedId();p.hearingInvestigating=cn.cnpcstealth.hearing.HearingController.investigating(npc);
-        cn.cnpcstealth.hearing.HearingMemory.Entry selected=h.memory.selected();
+        p.hearingSource=h==null?"":h.memory.selectedId();p.hearingInvestigating=h!=null&&cn.cnpcstealth.hearing.HearingController.investigating(npc);
+        cn.cnpcstealth.hearing.HearingMemory.Entry selected=h==null?null:h.memory.selected();
         if(selected!=null){p.hearingIntensity=selected.intensity;p.hearingDecayDelay=Math.max(0,settings.hearing.number(cn.cnpcstealth.config.HearingSettings.Option.DecayDelay)-(npc.level().getGameTime()-selected.heard)/20.0);}
-        p.vigilant = s.vigilance.active(); p.vigilanceRemaining = s.vigilance.remainingSeconds();
+        p.vigilant = s!=null&&s.vigilance.active(); p.vigilanceRemaining = s==null?0:s.vigilance.remainingSeconds();
         p.showAwarenessIcon = settings.showAwarenessIcon;
         p.preAlertBehavior = settings.preAlertBehavior.id;
         p.iconSize = settings.iconSize; p.iconOffset = settings.iconOffset; p.hideIconInCombat = settings.hideIconInCombat;
         p.alertPoints = settings.alertPoints; p.detectedPoints = settings.detectedPoints;
         if (editor) { p.stageLines = settings.stageLines.clone(); p.stageSounds = settings.stageSounds.clone(); }
         if (npc.getTarget() instanceof Player) p.combatTarget = npc.getTarget().getUUID();
-        p.awareness = s.maximum; p.stage = s.stage; p.editor = editor; p.editable = editable;
+        p.awareness = s==null?0:s.maximum; p.stage = s==null?0:s.stage; p.editor = editor; p.editable = editable;
         return p;
     }
     public StealthSettings settings() {

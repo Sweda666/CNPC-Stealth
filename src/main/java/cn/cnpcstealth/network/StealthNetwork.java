@@ -11,6 +11,8 @@ public final class StealthNetwork {
   .encoder(EditPacket::toBytes).decoder(b->{var p=new EditPacket();p.fromBytes(b);return p;}).consumerNetworkThread(EditPacket::handle).add();
   CHANNEL.raw.messageBuilder(StatePacket.class,1,NetworkDirection.PLAY_TO_CLIENT)
   .encoder(StatePacket::toBytes).decoder(b->{var p=new StatePacket();p.fromBytes(b);return p;}).consumerNetworkThread(StatePacket::handle).add();
+  CHANNEL.raw.messageBuilder(RuntimePacket.class,2,NetworkDirection.PLAY_TO_CLIENT)
+  .encoder(RuntimePacket::toBytes).decoder(b->{var p=new RuntimePacket();p.fromBytes(b);return p;}).consumerNetworkThread(RuntimePacket::handle).add();
  }
  public static final class Facade {
   public final SimpleChannel raw=NetworkRegistry.newSimpleChannel(new ResourceLocation(StealthMod.MODID,"main"),()->"1", "1"::equals,"1"::equals);

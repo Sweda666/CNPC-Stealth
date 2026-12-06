@@ -6,6 +6,7 @@ import cn.cnpcstealth.config.StealthSettings;
 import cn.cnpcstealth.config.SearchBehavior;
 import cn.cnpcstealth.config.DetectedBehavior;
 import cn.cnpcstealth.network.StatePacket;
+import cn.cnpcstealth.network.RuntimePacket;
 import cn.cnpcstealth.network.StealthNetwork;
 import java.util.*;
 import java.lang.ref.WeakReference;
@@ -36,6 +37,7 @@ public final class StealthController {
 
     private static void say(Mob npc, cn.cnpcstealth.config.DialogueSettings.Action action) { StealthDialogue.say(npc,action); }
     private static final Map<Mob, State> STATES = new WeakHashMap<>();
+    private static final Map<Mob, RuntimePacket> RUNTIME = new WeakHashMap<>();
 
     public static final class Memory {
         public final Awareness awareness = new Awareness();
@@ -84,6 +86,7 @@ public final class StealthController {
         }
     }
     public static State state(Mob npc) { return STATES.computeIfAbsent(npc, e -> new State()); }
+    public static State existingState(Mob npc) { return STATES.get(npc); }
     private static boolean filtersPlayer(Mob npc, Player player, StealthSettings settings) {
         return settings.enabled && CnpcBridge.filtersPlayer(npc, player,
             settings.ignoreFriendlyPlayers, settings.ignoreNeutralPlayers);
@@ -109,8 +112,9 @@ public final class StealthController {
 
     /** Shared commit path for native GUI and scripts. */
     public static void applySettings(Mob npc, StealthSettings next) {
-        StealthSettings previous = StealthSettings.read(npc);
+        StealthSettings previous = StealthSettings.cached(npc);
         next.write(npc);
+        NpcRegistry.observe(npc, next);
         if (!previous.sameAiSettings(next)) {
             reset(npc, "settings");
             if (npc.getTarget() instanceof Player) npc.setTarget(null);
@@ -133,7 +137,7 @@ public final class StealthController {
         return memory != null && memory.awareness.detected;
     }
     public static void setAwareness(Mob npc, Player player, double amount) {
-        StealthSettings settings = StealthSettings.read(npc);
+        StealthSettings settings = StealthSettings.cached(npc);
         if (!settings.enabled) throw new IllegalStateException("Enable stealth AI before setting awareness");
         if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Awareness must be finite and nonnegative");
         State s = state(npc);
@@ -169,7 +173,7 @@ public final class StealthController {
         queueStage(s, player, memory, AwarenessStages.UNAWARE, memory.awareness.value, 0, "script");
         if (s.investigation != null && s.investigation.subject.equals(player)) s.investigation = null;
         s.attention.clear(); s.preAlert.clear();
-        refresh(npc, s, StealthSettings.read(npc));
+        refresh(npc, s, StealthSettings.cached(npc));
         syncNow(npc);
     }
     private static void queueStage(State s, UUID player, Memory memory, int next,
@@ -256,7 +260,7 @@ public final class StealthController {
 
     /** A call carries only a fixed search position, or a confirmed hostile player. Never relay calls. */
     private static void callCompanions(Mob caller, InvestigationPlan search, Player enemy) {
-        double radius = StealthSettings.read(caller).companionCallRadius;
+        double radius = StealthSettings.cached(caller).companionCallRadius;
         if (radius <= 0) return;
         say(caller, cn.cnpcstealth.config.DialogueSettings.Action.CALL_COMPANIONS);
         for (Mob other : caller.level().getEntitiesOfClass(Mob.class,
@@ -265,7 +269,7 @@ public final class StealthController {
                 || other.getTarget() != null || !CnpcBridge.sameFaction(caller, other)) continue;
             double dx = caller.getX() - other.getX(), dy = caller.getY() - other.getY(), dz = caller.getZ() - other.getZ();
             if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
-            StealthSettings settings = StealthSettings.read(other);
+            StealthSettings settings = StealthSettings.cached(other);
             State s = state(other);
             if (enemy == null) {
                 Player subject = caller.level().getPlayerByUUID(search.subject);
@@ -341,14 +345,17 @@ public final class StealthController {
     }
 
     public static void syncNow(Mob npc) {
-        if (npc.isAddedToWorld()) StealthNetwork.CHANNEL.sendToAllTracking(StatePacket.of(npc, false, false), npc);
+        if (npc.isAddedToWorld()) {
+            StealthNetwork.CHANNEL.sendToAllTracking(StatePacket.of(npc, false, false), npc);
+            RUNTIME.put(npc, RuntimePacket.of(npc));
+        }
     }
 
     /** Called from the transformed CNPC method, including script/guard/faction targeting. */
     public static boolean allowTarget(Object source, Object target) {
         if (!(source instanceof Mob) || !(target instanceof Player)) return true;
         Mob npc = (Mob) source;
-        if (npc.level().isClientSide || !StealthSettings.read(npc).enabled) return true;
+        if (npc.level().isClientSide || !StealthSettings.cached(npc).enabled) return true;
         Memory memory = state(npc).players.get(((Player) target).getUUID());
         return memory != null && memory.awareness.detected;
     }
@@ -363,7 +370,7 @@ public final class StealthController {
             || !(event.getSource().getEntity() instanceof Player)
             || !CnpcBridge.isNpc(event.getEntity())) return;
         Mob npc = (Mob) event.getEntity();
-        if (!StealthSettings.read(npc).enabled) return;
+        if (!StealthSettings.cached(npc).enabled) return;
         // This event is after armor/absorption but BEFORE health/death resolution.
         // Keep the event until tick END so later cancellation/amount edits also apply.
         state(npc).pendingDamage.add(event);
@@ -373,7 +380,7 @@ public final class StealthController {
         List<LivingDamageEvent> damage = new ArrayList<>(s.pendingDamage);
         s.pendingDamage.clear();
         if (!loaded || !npc.isAlive() || npc.isNoAi()) return;
-        StealthSettings settings = StealthSettings.read(npc);
+        StealthSettings settings = StealthSettings.cached(npc);
         if (!settings.enabled) return;
         Set<UUID> revealed = new HashSet<>();
         for (LivingDamageEvent event : damage) {
@@ -394,7 +401,11 @@ public final class StealthController {
     @SubscribeEvent
     public void unloaded(LevelEvent.Unload event) {
         // Pending events reference their victim. Release them even if no final tick runs.
-        if (!event.getLevel().isClientSide()) STATES.keySet().removeIf(npc -> npc.level() == event.getLevel());
+        if (!event.getLevel().isClientSide()) {
+            STATES.keySet().removeIf(npc -> npc.level() == event.getLevel());
+            RUNTIME.keySet().removeIf(npc -> npc.level() == event.getLevel());
+            if (event.getLevel() instanceof Level level) NpcRegistry.unload(level);
+        }
     }
 
     @SubscribeEvent
@@ -415,8 +426,13 @@ public final class StealthController {
         LivingEntity entity = event.getEntity();
         if (entity.level().isClientSide || !(entity instanceof Mob) || !CnpcBridge.isNpc(entity)) return;
         Mob npc = (Mob) entity;
-        StealthSettings settings = StealthSettings.read(npc);
-        State s = state(npc);
+        StealthSettings settings = StealthSettings.cached(npc);
+        // Direct NBT/script edits are detected here without making the hearing tick
+        // rediscover every entity in the world.
+        NpcRegistry.observe(npc, settings);
+        State s = existingState(npc);
+        if (!settings.enabled && s == null) return;
+        if (s == null) s = state(npc);
         boolean receivedSearch = s.investigation != null && !s.investigation.mayCallCompanions;
         if ((!settings.enabled && !receivedSearch) || !npc.isAlive() || npc.isNoAi()) {
             if (!s.players.isEmpty() || s.investigation != null || s.vigilance.active() || cn.cnpcstealth.hearing.HearingController.stage(npc)>=0)
@@ -535,9 +551,8 @@ public final class StealthController {
             if (s != null && !s.pendingDamage.isEmpty())
                 commitDamage(npc, s, !npc.isRemoved());
         }
-        for (Entity entity : entities(event.level)) {
-            if (!(entity instanceof Mob)) continue;
-            Mob npc = (Mob) entity;
+        for (Mob npc : new ArrayList<>(STATES.keySet())) {
+            if (npc.level() != event.level || npc.isRemoved()) continue;
             State s = STATES.get(npc);
             if (s != null) {
                 int vigilanceCount = Math.min(128, s.vigilanceEvents.size());
@@ -557,7 +572,7 @@ public final class StealthController {
                 }
             }
             if (s == null || !npc.isAlive() || npc.isNoAi() || npc.getTarget() != null
-                || s.stage != 0 || !s.preAlert.controlsLook() || !StealthSettings.read(npc).enabled) continue;
+                || s.stage != 0 || !s.preAlert.controlsLook() || !StealthSettings.cached(npc).enabled) continue;
             // Vanilla's body helper clamps a moving NPC's head to its body and can undo a
             // LOOK task. Apply the saved world angles after both helpers to keep fixed
             // modes fixed even while CNPC patrol/navigation continues.
@@ -569,7 +584,10 @@ public final class StealthController {
         }
     }
     private void sync(Mob npc) {
-        if (npc.tickCount % 5 == 0) StealthNetwork.CHANNEL.sendToAllTracking(StatePacket.of(npc, false, false), npc);
+        if (npc.tickCount % 5 != 0 || !npc.isAddedToWorld()) return;
+        RuntimePacket next = RuntimePacket.of(npc), previous = RUNTIME.put(npc, next);
+        if (previous == null || !previous.sameState(next))
+            StealthNetwork.CHANNEL.sendToAllTracking(next, npc);
     }
 
     private static final class InvestigationAI extends Goal {
@@ -582,7 +600,7 @@ public final class StealthController {
         InvestigationAI(Mob npc, State state) { this.npc = npc; this.state = state; setFlags(EnumSet.of(Goal.Flag.MOVE,Goal.Flag.JUMP)); }
         public boolean canUse() {
             return npc.isAlive() && !npc.isNoAi() && npc.getTarget() == null && state.investigation != null
-                && (StealthSettings.read(npc).enabled || !state.investigation.mayCallCompanions);
+                && (StealthSettings.cached(npc).enabled || !state.investigation.mayCallCompanions);
         }
         public boolean canContinueToUse() { return canUse(); }
         public void start() { active = null; }
@@ -637,7 +655,7 @@ public final class StealthController {
         AttentionAI(Mob npc, State state) { this.npc = npc; this.state = state; setFlags(EnumSet.of(Goal.Flag.LOOK)); }
         public boolean canUse() {
             return npc.isAlive() && !npc.isNoAi() && npc.getTarget() == null
-                && (StealthSettings.read(npc).enabled || state.investigation != null && !state.investigation.mayCallCompanions)
+                && (StealthSettings.cached(npc).enabled || state.investigation != null && !state.investigation.mayCallCompanions)
                 && (state.preAlert.controlsLook() || state.stage > 0 && state.attention.position() != null
                     || state.investigation != null);
         }

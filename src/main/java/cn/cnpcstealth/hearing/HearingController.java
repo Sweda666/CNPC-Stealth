@@ -32,20 +32,22 @@ public final class HearingController {
  private static final Map<Mob,Runtime> STATES=new WeakHashMap<>();
  private HearingController(){}
  public static Runtime state(Mob npc){return STATES.computeIfAbsent(npc,n->new Runtime());}
+ public static Runtime existingState(Mob npc){return STATES.get(npc);}
  public static void unload(Level world){STATES.keySet().removeIf(n->n.level()==world);}
- public static void clear(Mob npc,String reason){Runtime r=state(npc);if(r.job!=null)finish(npc,r,reason);r.memory.clearAll(StealthSettings.read(npc).hearing,reason);r.attention=null;r.lastHeard=null;}
- public static boolean investigating(Mob npc){Runtime r=state(npc);return r.memory.investigating&&!r.busy;}
- public static int stage(Mob npc){return state(npc).memory.stage();}
+ public static void clear(Mob npc,String reason){Runtime r=existingState(npc);if(r==null)return;if(r.job!=null)finish(npc,r,reason);r.memory.clearAll(StealthSettings.cached(npc).hearing,reason);r.attention=null;r.lastHeard=null;}
+ public static boolean investigating(Mob npc){Runtime r=existingState(npc);return r!=null&&r.memory.investigating&&!r.busy;}
+ public static int stage(Mob npc){Runtime r=existingState(npc);return r==null?-1:r.memory.stage();}
  /** Script writes take effect immediately, including canceling the selected investigation. */
  public static void reconcile(Mob npc){Runtime r=state(npc);if(r.job!=null&&r.memory.suspicion(r.job.noise.sourceId)<=0)finish(npc,r,"script");if(r.memory.selected()==null)r.attention=null;}
- public static Vec3 position(Mob npc){Runtime r=state(npc);return r.job==null?r.lastHeard==null?null:r.lastHeard.position:r.job.noise.position;}
+ public static Vec3 position(Mob npc){return position(existingState(npc));}
+ public static Vec3 position(Runtime r){return r==null?null:r.job==null?r.lastHeard==null?null:r.lastHeard.position:r.job.noise.position;}
  public static void hear(Mob npc,Noise noise,double intensity,double gain){
-  HearingSettings s=StealthSettings.read(npc).hearing;Runtime r=state(npc);double before=r.memory.suspicion(noise.sourceId);
+  HearingSettings s=StealthSettings.cached(npc).hearing;Runtime r=state(npc);double before=r.memory.suspicion(noise.sourceId);
   if(!accepts(npc,noise,s))return;
   if(StealthScriptHooks.fireHearing(npc,"stealthNoiseHeard",noise,"noise",intensity,before,before+gain,r.memory.stage(),r.memory.stage()))return;
   // A callback may disable hearing or remove this NPC.
-  if(!npc.isAlive()||!StealthSettings.read(npc).enabled||!StealthSettings.read(npc).hearing.flag(Enabled))return;
-  s=StealthSettings.read(npc).hearing;
+  if(!npc.isAlive()||!StealthSettings.cached(npc).enabled||!StealthSettings.cached(npc).hearing.flag(Enabled))return;
+  s=StealthSettings.cached(npc).hearing;
   if(!accepts(npc,noise,s))return;
   r.memory.receive(noise,gain,intensity,s);r.lastHeard=noise;r.intensity=intensity;StealthDialogue.say(npc,Action.NOISE_HEARD);
  }
@@ -66,7 +68,9 @@ public final class HearingController {
   return noise.source instanceof Player&&CnpcBridge.filtersPlayer(npc,(Player)noise.source,s.flag(IgnoreFriendlyPlayers),s.flag(IgnoreNeutralPlayers));
  }
  public static void update(Mob npc,boolean busy){
-  Runtime r=state(npc);HearingSettings s=StealthSettings.read(npc).hearing;r.busy=busy;
+  HearingSettings s=StealthSettings.cached(npc).hearing;Runtime r=existingState(npc);
+  if(r==null&&!s.flag(Enabled))return;
+  if(r==null)r=state(npc);r.busy=busy;
   if(!s.flag(Enabled)){if(r.memory.stage()>=0||r.job!=null)clear(npc,"disabled");return;}
   // Reputation can change without editing the NPC. Remove now-filtered evidence immediately.
   for(HearingMemory.Entry entry:new ArrayList<>(r.memory.entries())){
@@ -98,14 +102,14 @@ public final class HearingController {
  }
  private static void finish(Mob npc,Runtime r,String reason){
   Job j=r.job;r.job=null;r.memory.investigating=false;
-  if(j!=null){r.memory.event("stealthHearingInvestigationEnd",reason,j.noise,r.memory.stage(),r.memory.stage(),r.memory.maximum(StealthSettings.read(npc).hearing),r.memory.maximum(StealthSettings.read(npc).hearing));StealthDialogue.say(npc,Action.HEARING_END);}
+  if(j!=null){r.memory.event("stealthHearingInvestigationEnd",reason,j.noise,r.memory.stage(),r.memory.stage(),r.memory.maximum(StealthSettings.cached(npc).hearing),r.memory.maximum(StealthSettings.cached(npc).hearing));StealthDialogue.say(npc,Action.HEARING_END);}
   if(!r.busy&&npc.getTarget()==null)npc.getNavigation().stop();
  }
  private static void call(Mob caller,Noise noise,HearingSettings settings){
   double radius=settings.number(CallRadius);if(radius<=0)return;StealthDialogue.say(caller,Action.CALL_COMPANIONS);
   for(Mob other:caller.level().getEntitiesOfClass(Mob.class,caller.getBoundingBox().inflate(radius))){
    if(other==caller||!CnpcBridge.isNpc(other)||!other.isAlive()||other.isNoAi()||other.distanceToSqr(caller)>radius*radius||!CnpcBridge.sameFaction(caller,other)||other.getTarget()!=null)continue;
-   StealthSettings all=StealthSettings.read(other);HearingSettings s=all.hearing;if(!all.enabled||!s.flag(Enabled))continue;
+   StealthSettings all=StealthSettings.cached(other);HearingSettings s=all.hearing;if(!all.enabled||!s.flag(Enabled))continue;
    if(filteredPlayerNoise(other,noise,s))continue;
    if(settings.choice(CallMode)==1){double transmission=SoundPropagation.transmission(caller.level(),caller.getEyePosition(1),other.getEyePosition(1),GlobalConfig.hearing());double intensity=SoundPropagation.intensity(caller.position().distanceTo(other.position()),1,radius/16,radius,transmission);if(intensity<=0||intensity<s.number(MinIntensity))continue;}
    Runtime r=state(other);if(r.job!=null||r.busy)continue;
@@ -122,15 +126,15 @@ public final class HearingController {
  private static final class LookTask extends Goal {
   final Mob npc;final Runtime r;
   LookTask(Mob npc,Runtime r){this.npc=npc;this.r=r;setFlags(EnumSet.of(Goal.Flag.LOOK));}
-  public boolean canUse(){HearingSettings s=StealthSettings.read(npc).hearing;int mode=s.choice(PreReaction);return npc.isAlive()&&!npc.isNoAi()&&npc.getTarget()==null&&!r.busy&&r.job==null&&r.attention!=null&&r.memory.stage()==0&&s.flag(Enabled)&&mode!=0&&(mode!=4||r.listenTicks>0);}
+  public boolean canUse(){HearingSettings s=StealthSettings.cached(npc).hearing;int mode=s.choice(PreReaction);return npc.isAlive()&&!npc.isNoAi()&&npc.getTarget()==null&&!r.busy&&r.job==null&&r.attention!=null&&r.memory.stage()==0&&s.flag(Enabled)&&mode!=0&&(mode!=4||r.listenTicks>0);}
   public boolean canContinueToUse(){return canUse();}
-  public void tick(){HearingSettings s=StealthSettings.read(npc).hearing;if(s.choice(PreReaction)==3){double yaw=Math.toRadians(r.heldYaw),pitch=Math.toRadians(r.heldPitch);npc.getLookControl().setLookAt(npc.getX()-Math.sin(yaw)*4,npc.getY()+npc.getEyeHeight()-Math.sin(pitch)*4,npc.getZ()+Math.cos(yaw)*4,20,20);}else npc.getLookControl().setLookAt(r.attention.x,r.attention.y+.6,r.attention.z,20,20);}
+  public void tick(){HearingSettings s=StealthSettings.cached(npc).hearing;if(s.choice(PreReaction)==3){double yaw=Math.toRadians(r.heldYaw),pitch=Math.toRadians(r.heldPitch);npc.getLookControl().setLookAt(npc.getX()-Math.sin(yaw)*4,npc.getY()+npc.getEyeHeight()-Math.sin(pitch)*4,npc.getZ()+Math.cos(yaw)*4,20,20);}else npc.getLookControl().setLookAt(r.attention.x,r.attention.y+.6,r.attention.z,20,20);}
  }
  private static final class Task extends Goal {
   final Mob npc;final Runtime r;Task(Mob n,Runtime r){npc=n;this.r=r;setFlags(EnumSet.of(Goal.Flag.MOVE,Goal.Flag.LOOK,Goal.Flag.JUMP));}
-  public boolean canUse(){HearingSettings s=StealthSettings.read(npc).hearing;return npc.isAlive()&&!npc.isNoAi()&&npc.getTarget()==null&&!r.busy&&s.flag(Enabled)&&(r.job!=null||r.attention!=null&&r.memory.stage()==0&&s.choice(PreReaction)==4&&r.listenTicks>0);}
+  public boolean canUse(){HearingSettings s=StealthSettings.cached(npc).hearing;return npc.isAlive()&&!npc.isNoAi()&&npc.getTarget()==null&&!r.busy&&s.flag(Enabled)&&(r.job!=null||r.attention!=null&&r.memory.stage()==0&&s.choice(PreReaction)==4&&r.listenTicks>0);}
   public boolean canContinueToUse(){return canUse();}
-  public void tick(){HearingSettings s=StealthSettings.read(npc).hearing;Job j=r.job;
+  public void tick(){HearingSettings s=StealthSettings.cached(npc).hearing;Job j=r.job;
    if(j==null){npc.getNavigation().stop();look(r.attention);return;}
    Vec3 p=j.phase==3?j.origin:j.noise.position;look(p);j.ticks++;
    if(j.phase==0){npc.getNavigation().stop();if(j.ticks>=s.number(ListenSeconds)*20){j.phase=1;j.ticks=0;}return;}
